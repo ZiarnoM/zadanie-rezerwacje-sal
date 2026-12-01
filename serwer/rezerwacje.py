@@ -1,0 +1,91 @@
+"""Logika rezerwacji sal. Bez HTTP, same operacje na bazie."""
+
+import sqlite3
+from datetime import datetime
+
+FORMAT_CZASU = "%Y-%m-%d %H:%M"
+GODZINA_OTWARCIA = "07:00"
+GODZINA_ZAMKNIECIA = "20:00"
+
+
+class BladRezerwacji(Exception):
+    pass
+
+
+def sprawdz_czas(poczatek: str, koniec: str) -> None:
+    try:
+        p = datetime.strptime(poczatek, FORMAT_CZASU)
+        k = datetime.strptime(koniec, FORMAT_CZASU)
+    except ValueError:
+        raise BladRezerwacji("Czas podaj w formacie RRRR-MM-DD GG:MM")
+    if k <= p:
+        raise BladRezerwacji("Koniec musi być później niż początek")
+    if p.date() != k.date():
+        raise BladRezerwacji("Rezerwacja musi zaczynać się i kończyć tego samego dnia")
+    if poczatek[11:] < GODZINA_OTWARCIA or koniec[11:] > GODZINA_ZAMKNIECIA:
+        raise BladRezerwacji(f"Budynek jest otwarty {GODZINA_OTWARCIA}–{GODZINA_ZAMKNIECIA}")
+
+
+def koliduje(poczatek_a: str, koniec_a: str, poczatek_b: str, koniec_b: str) -> bool:
+    """Czy dwa przedziały czasu na siebie nachodzą."""
+    return poczatek_b <= poczatek_a < koniec_b
+
+
+def lista_sal(polaczenie: sqlite3.Connection) -> list[dict]:
+    wiersze = polaczenie.execute("SELECT * FROM sale ORDER BY pietro, nazwa").fetchall()
+    return [dict(w) for w in wiersze]
+
+
+def lista_najemcow(polaczenie: sqlite3.Connection) -> list[dict]:
+    wiersze = polaczenie.execute("SELECT * FROM najemcy ORDER BY nazwa").fetchall()
+    return [dict(w) for w in wiersze]
+
+
+def rezerwacje_dnia(polaczenie: sqlite3.Connection, dzien: str) -> list[dict]:
+    wiersze = polaczenie.execute(
+        """
+        SELECT r.id, r.sala_id, s.nazwa AS sala, r.najemca_id, n.nazwa AS najemca,
+               r.poczatek, r.koniec
+        FROM rezerwacje r
+        JOIN sale s ON s.id = r.sala_id
+        JOIN najemcy n ON n.id = r.najemca_id
+        WHERE substr(r.poczatek, 1, 10) = ?
+        ORDER BY r.poczatek, s.nazwa
+        """,
+        (dzien,),
+    ).fetchall()
+    return [dict(w) for w in wiersze]
+
+
+def zarezerwuj(
+    polaczenie: sqlite3.Connection, najemca_id: int, sala_id: int, poczatek: str, koniec: str
+) -> int:
+    sprawdz_czas(poczatek, koniec)
+
+    sala = polaczenie.execute("SELECT * FROM sale WHERE id = ?", (sala_id,)).fetchone()
+    if sala is None:
+        raise BladRezerwacji(f"Nie ma sali o id {sala_id}")
+    if not sala["czynna"]:
+        raise BladRezerwacji(f"Sala {sala['nazwa']} jest wyłączona z użytku")
+
+    istniejace = polaczenie.execute(
+        "SELECT poczatek, koniec FROM rezerwacje WHERE sala_id = ?", (sala_id,)
+    ).fetchall()
+    for r in istniejace:
+        if koliduje(poczatek, koniec, r["poczatek"], r["koniec"]):
+            raise BladRezerwacji("Sala jest w tym czasie zajęta")
+
+    kursor = polaczenie.execute(
+        "INSERT INTO rezerwacje (sala_id, najemca_id, poczatek, koniec) VALUES (?, ?, ?, ?)",
+        (sala_id, najemca_id, poczatek, koniec),
+    )
+    polaczenie.commit()
+    return kursor.lastrowid
+
+
+def odwolaj(polaczenie: sqlite3.Connection, najemca_id: int, rezerwacja_id: int) -> None:
+    """Najemca odwołuje swoją rezerwację."""
+    kursor = polaczenie.execute("DELETE FROM rezerwacje WHERE id = ?", (rezerwacja_id,))
+    if kursor.rowcount == 0:
+        raise BladRezerwacji(f"Nie ma rezerwacji o id {rezerwacja_id}")
+    polaczenie.commit()

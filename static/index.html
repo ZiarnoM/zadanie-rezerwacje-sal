@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rezerwacje sal</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Rezerwacje sal</h1>
+    <label>Najemca
+      <select id="najemca"></select>
+    </label>
+  </header>
+
+  <main>
+    <section>
+      <h2>Sale</h2>
+      <table id="sale">
+        <thead><tr><th>Sala</th><th>Piętro</th><th>Miejsca</th><th>Stan</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Rezerwacje</h2>
+      <label>Dzień <input type="date" id="dzien" value="2026-12-07"></label>
+      <table id="rezerwacje">
+        <thead><tr><th>Godziny</th><th>Sala</th><th>Najemca</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Nowa rezerwacja</h2>
+      <form id="nowa">
+        <label>Sala <select name="sala_id" id="sala-wybor"></select></label>
+        <label>Od <input type="time" name="od" value="12:00" step="900"></label>
+        <label>Do <input type="time" name="do" value="13:00" step="900"></label>
+        <button type="submit">Zarezerwuj</button>
+      </form>
+      <p id="komunikat" role="status"></p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

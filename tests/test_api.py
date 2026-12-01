@@ -1,0 +1,66 @@
+import json
+import threading
+import unittest
+import urllib.error
+import urllib.request
+
+from serwer import api, baza
+
+
+class TestApi(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = baza.polacz(":memory:")
+        cls.serwer = api.utworz_serwer(cls.db, port=0)  # 0 = dowolny wolny port
+        cls.adres = f"http://127.0.0.1:{cls.serwer.server_address[1]}"
+        threading.Thread(target=cls.serwer.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.serwer.shutdown()
+        cls.db.close()
+
+    def zapytaj(self, metoda, sciezka, cialo=None, najemca=None):
+        naglowki = {"Content-Type": "application/json"}
+        if najemca is not None:
+            naglowki["X-Najemca-Id"] = str(najemca)
+        dane = json.dumps(cialo).encode() if cialo is not None else None
+        zad = urllib.request.Request(self.adres + sciezka, data=dane, method=metoda, headers=naglowki)
+        try:
+            with urllib.request.urlopen(zad) as odp:
+                return odp.status, json.loads(odp.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_lista_sal(self):
+        status, dane = self.zapytaj("GET", "/api/sale")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(dane), 5)
+
+    def test_rezerwacje_wymagaja_dnia(self):
+        status, _ = self.zapytaj("GET", "/api/rezerwacje")
+        self.assertEqual(status, 400)
+
+    def test_nowa_rezerwacja(self):
+        status, dane = self.zapytaj(
+            "POST", "/api/rezerwacje",
+            {"sala_id": 4, "poczatek": "2026-12-09 08:00", "koniec": "2026-12-09 09:00"},
+            najemca=2,
+        )
+        self.assertEqual(status, 201)
+        self.assertIn("id", dane)
+
+    def test_rezerwacja_bez_najemcy(self):
+        status, _ = self.zapytaj(
+            "POST", "/api/rezerwacje",
+            {"sala_id": 4, "poczatek": "2026-12-09 10:00", "koniec": "2026-12-09 11:00"},
+        )
+        self.assertEqual(status, 401)
+
+    def test_strona_glowna(self):
+        with urllib.request.urlopen(self.adres + "/") as odp:
+            self.assertIn("Rezerwacje sal", odp.read().decode("utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,59 @@
+import unittest
+
+from serwer import baza, rezerwacje
+
+
+class TestRezerwacje(unittest.TestCase):
+    def setUp(self):
+        self.db = baza.polacz(":memory:")
+
+    def tearDown(self):
+        self.db.close()
+
+    def test_lista_sal(self):
+        self.assertEqual(len(rezerwacje.lista_sal(self.db)), 5)
+
+    def test_rezerwacje_dnia(self):
+        wiersze = rezerwacje.rezerwacje_dnia(self.db, "2026-12-07")
+        self.assertEqual([r["id"] for r in wiersze], [1, 2, 3])
+
+    def test_zarezerwuj_wolny_termin(self):
+        nowe_id = rezerwacje.zarezerwuj(self.db, 3, 3, "2026-12-07 12:00", "2026-12-07 13:00")
+        self.assertIsNotNone(nowe_id)
+
+    def test_rezerwacja_tuz_po_innej(self):
+        # Sala 1 jest zajęta 9:00–10:00, od 10:00 można rezerwować.
+        rezerwacje.zarezerwuj(self.db, 3, 1, "2026-12-07 10:00", "2026-12-07 10:30")
+
+    def test_nie_mozna_zarezerwowac_tego_samego_terminu(self):
+        with self.assertRaises(rezerwacje.BladRezerwacji):
+            rezerwacje.zarezerwuj(self.db, 3, 1, "2026-12-07 09:00", "2026-12-07 10:00")
+
+    def test_nie_mozna_zaczac_w_trakcie_innej(self):
+        with self.assertRaises(rezerwacje.BladRezerwacji):
+            rezerwacje.zarezerwuj(self.db, 3, 1, "2026-12-07 09:30", "2026-12-07 10:15")
+
+    def test_koniec_przed_poczatkiem(self):
+        with self.assertRaises(rezerwacje.BladRezerwacji):
+            rezerwacje.zarezerwuj(self.db, 3, 3, "2026-12-07 13:00", "2026-12-07 12:00")
+
+    def test_poza_godzinami_budynku(self):
+        with self.assertRaises(rezerwacje.BladRezerwacji):
+            rezerwacje.zarezerwuj(self.db, 3, 3, "2026-12-07 19:30", "2026-12-07 20:30")
+
+    def test_sala_wylaczona(self):
+        with self.assertRaises(rezerwacje.BladRezerwacji):
+            rezerwacje.zarezerwuj(self.db, 3, 5, "2026-12-07 12:00", "2026-12-07 13:00")
+
+    def test_nieistniejaca_sala(self):
+        with self.assertRaises(rezerwacje.BladRezerwacji):
+            rezerwacje.zarezerwuj(self.db, 3, 99, "2026-12-07 12:00", "2026-12-07 13:00")
+
+    def test_odwolanie_wlasnej_rezerwacji(self):
+        rezerwacje.odwolaj(self.db, 1, 1)
+        wiersze = rezerwacje.rezerwacje_dnia(self.db, "2026-12-07")
+        self.assertNotIn(1, [r["id"] for r in wiersze])
+
+
+if __name__ == "__main__":
+    unittest.main()
